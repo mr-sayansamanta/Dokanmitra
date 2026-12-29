@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DokanMitra AI</title>
+<style>
+:root{--c:#5b3cc4;--line:#e4e0f2;--mute:#666178}*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,'Noto Sans Bengali',sans-serif;background:#f6f5fb;color:#1d1930}
+header{background:var(--c);color:#fff;padding:18px max(16px,calc((100% - 900px)/2))}
+h1{margin:0;font-size:24px}header p{margin:0;opacity:.85}main{max-width:932px;margin:auto;padding:16px}
+section{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 10px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+label{font-size:13px;color:var(--mute);display:block}input,select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;font:inherit}
+input[type=checkbox]{width:auto;margin-right:6px}.stat{background:#f3f1fb;border-radius:10px;padding:10px}.stat b{display:block;font-size:24px;color:var(--c)}
+#alert{font-size:17px;font-weight:600}#error{color:#a32020}table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}svg{width:100%;height:auto}small{color:var(--mute)}
+</style></head><body>
+<header><h1>DokanMitra AI</h1><p>কত মাল আনবেন, কত দামে বেচবেন</p></header><main>
+<section><div class="grid">
+<label>বিক্রির CSV (না দিলে sample data)<input type="file" id="file" accept=".csv"></label>
+<label>পণ্য<select id="product"></select></label><label>এখন স্টক (unit)<input id="stock" type="number" min="0" value="50"></label>
+<label>কেনা দাম ₹ (প্রতি unit)<input id="cost" type="number" min="0" step="0.5"></label>
+<label>কত দিনের হিসাব<input id="days" type="number" min="1" max="30" value="7"></label>
+<label><br><input type="checkbox" id="festival">পুজো / উৎসব আসছে</label></div>
+<label style="margin-top:10px">বিক্রির দাম: ₹<span id="shown"></span><input type="range" id="price" step="0.5"></label><div id="error" role="alert"></div></section>
+<div id="out"><section><div id="alert"></div><div class="grid" id="stats" style="margin-top:10px"></div></section>
+<section><h2>গত ৩০ দিন ও আগামী পূর্বাভাস</h2><svg id="chart" viewBox="0 0 800 220"></svg><small>ধূসর: আসল বিক্রি · বেগুনি: পূর্বাভাস</small></section>
+<section><h2>দাম বদলালে কী হবে</h2><div id="prices"></div></section>
+<section><h2>পরীক্ষা: শেষ ২৮ দিন লুকিয়ে রেখে</h2><div id="test"></div></section></div>
+<small>পূর্বাভাস নিশ্চিত নয়। Sample data বানানো, কোনো আসল দোকানের নয়।</small></main>
+<script>
+const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+let csv="",seq=0,price=null;
+async function update(){const mine=++seq;const res=await fetch("/api/analyse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({csv,product:$("product").value,stock:$("stock").value,cost:$("cost").value,days:$("days").value,price,festival:$("festival").checked})});const r=await res.json();if(mine!==seq)return;$("error").textContent=res.ok?"":r.error;$("out").hidden=!res.ok;if(!res.ok)return;
+$("product").innerHTML=r.products.map(p=>`<option${p===r.product?" selected":""}>${esc(p)}</option>`).join("");Object.assign($("price"),{min:r.low,max:r.high});$("price").value=r.price;$("shown").textContent=r.price;if($("cost").value==="")$("cost").value=r.cost;
+$("alert").textContent=r.runs_out?`⚠️ ${r.runs_out} নম্বর দিনে স্টক শেষ হতে পারে। অন্তত ${r.order} unit অর্ডার দিন।`:r.order?`স্টক আপাতত চলবে, তবে নিরাপদ থাকতে ${r.order} unit অর্ডার দিন।`:"✅ স্টক যথেষ্ট আছে।";
+$("stats").innerHTML=[["সম্ভাব্য চাহিদা",r.demand],["অর্ডার দিন",r.order],["চাহিদা মতো বেচলে লাভ","₹"+r.profit],["বেশি লাভের দাম",r.price_known?"₹"+r.best_price:"–"]].map(([k,v])=>`<div class="stat">${k}<b>${v}</b></div>`).join("");chart(r);
+$("prices").innerHTML=r.price_known?`<table><tr><th>দাম</th><th>সম্ভাব্য বিক্রি</th><th>লাভ</th></tr>${r.options.map(o=>`<tr${o.price===r.best_price?' style="background:#ece8fb;font-weight:600"':""}><td>₹${o.price}</td><td>${o.units}</td><td>₹${o.profit}</td></tr>`).join("")}</table><small>শুধু আগে যে দামে বিক্রি হয়েছে তার মধ্যে। বাজারের অন্য দোকানের দাম ধরা হয়নি।</small>`:"দামের প্রভাব বোঝার মতো তথ্য এই data-তে নেই।";
+const t=r.backtest;$("test").innerHTML=t?`<table><tr><th>পদ্ধতি</th><th>দিনে গড় ভুল</th><th>বিক্রি হারাল</th><th>সপ্তাহ শেষে গড় বাড়তি</th></tr><tr><td>DokanMitra</td><td>${t.model.error}</td><td>${t.model.lost}</td><td>${t.model.left}</td></tr><tr><td>আন্দাজ (গত সপ্তাহ + ১৫%)</td><td>${t.guess.error}</td><td>${t.guess.lost}</td><td>${t.guess.left}</td></tr></table>`:"পরীক্ষার জন্য আরও বেশি দিনের data লাগবে।";}
+function chart(r){const all=[...r.history,...r.forecast],max=Math.max(1,...all.map(a=>a[1])),x=i=>10+i*780/(all.length-1),y=v=>200-v/max*180;const line=(pts,from,color)=>`<polyline fill="none" stroke="${color}" stroke-width="3" points="${pts.map((p,i)=>x(i+from)+","+y(p[1])).join(" ")}"/>`;$("chart").innerHTML=line(r.history,0,"#9a96a8")+line([r.history.at(-1),...r.forecast],r.history.length-1,"#5b3cc4")+ `<text x="10" y="14" font-size="12">${max.toFixed(0)} unit</text><text x="10" y="216" font-size="12">${all[0][0]}</text><text x="790" y="216" font-size="12" text-anchor="end">${all.at(-1)[0]}</text>`;}
+function reset(){price=null;$("cost").value="";update();}$("product").onchange=reset;["stock","cost","days","festival"].forEach(id=>$(id).onchange=update);$("price").oninput=e=>{price=+e.target.value;update();};$("file").onchange=async e=>{const f=e.target.files[0];if(!f)return;csv=await f.text();$("product").innerHTML="";reset();};fetch("/sample.csv").then(r=>r.text()).then(t=>{csv=t;update();});
+</script></body></html>
